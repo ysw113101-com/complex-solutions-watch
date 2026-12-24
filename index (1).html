@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>복소수 3D 그래프</title>
+<meta name="claude:search" content="식을 직접 입력해 실수부, 허수부, 높이 y의 세 축으로 함수를 3D로 그리는 그래프 도구. 드래그로 회전하며 허근이 어디에 있는지 볼 수 있다.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f8fc;--fg:#172033;--grid:#8791a8;--re:#2458d6;--im:#b86e00}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1524;--fg:#e8edf8;--grid:#7b87a5;--re:#7ea2ff;--im:#ffc857}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1524;--fg:#e8edf8;--grid:#7b87a5;--re:#7ea2ff;--im:#ffc857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:22px;margin:0 0 8px}
+input[type=text]{width:100%;font-size:18px;padding:10px;background:var(--bg);color:var(--fg);border:1px solid var(--grid);border-radius:8px}
+button{background:none;color:var(--fg);border:1px solid var(--grid);border-radius:8px;padding:6px 10px;margin:6px 4px 0 0;font:inherit}
+canvas{display:block;width:100%;aspect-ratio:1;max-height:75vh;touch-action:none;cursor:grab}
+label{display:grid;grid-template-columns:90px 1fr 40px;gap:8px;align-items:center;margin-top:6px}
+input[type=range]{width:100%;accent-color:var(--re)}
+.re{color:var(--re)}.im{color:var(--im)}
+</style></head><body><main>
+<h1>복소수 3D 그래프</h1>
+<label style="grid-template-columns:40px 1fr" for="f">y =<input type="text" id="f" value="x^2 + c" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+<div id="ex"></div>
+<div id="msg" role="status"></div>
+<canvas id="cv" aria-label="3D 그래프. 드래그하면 회전합니다"></canvas>
+<div><span class="re">━ 실수 x에서의 그래프</span> &nbsp; <span class="im">━ 허수가 섞인 x인데 y가 실수인 곡선</span></div>
+<div id="roots"></div>
+<div id="sl"></div>
+<button id="front">정면 (2D)</button><button id="side">옆에서</button><button id="d3">3D 보기</button>
+<p>x = a + bi를 넣습니다. 가로축 a(실수부)와 높이 y는 실수축, 앞뒤 축 b는 허수축입니다. 곡면의 높이는 y의 실수부이고, 두 색 곡선과 점에서는 y의 허수부가 0입니다.<br>쓸 수 있는 것: x, c, i, pi, e, + − * / ^, 괄호, sin, cos, exp, sqrt</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const C=(r,i=0)=>[r,i],add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],
+mul=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]],
+div=(a,b)=>{const d=b[0]*b[0]+b[1]*b[1];return[(a[0]*b[0]+a[1]*b[1])/d,(a[1]*b[0]-a[0]*b[1])/d]},
+exp=a=>{const m=Math.exp(a[0]);return[m*Math.cos(a[1]),m*Math.sin(a[1])]},
+ln=a=>[Math.log(Math.hypot(...a)),Math.atan2(a[1],a[0])];
+function pow(a,b){
+  if(!b[1]&&Number.isInteger(b[0])&&Math.abs(b[0])<=30){let r=C(1);for(let k=0;k<Math.abs(b[0]);k++)r=mul(r,a);return b[0]<0?div(C(1),r):r}
+  if(!a[0]&&!a[1])return C(0);
+  return exp(mul(b,ln(a)));
+}
+const FN={exp,sqrt:a=>pow(a,C(.5)),
+sin:a=>[Math.sin(a[0])*Math.cosh(a[1]),Math.cos(a[0])*Math.sinh(a[1])],
+cos:a=>[Math.cos(a[0])*Math.cosh(a[1]),-Math.sin(a[0])*Math.sinh(a[1])]};
+function compile(src){
+  src=src.toLowerCase().replace(/\s/g,'').replace(/^(y|f\(x\))=/,'').replace(/²/g,'^2').replace(/³/g,'^3').replace(/[−–]/g,'-').replace(/×/g,'*');
+  const t=src.match(/\d*\.?\d+|sin|cos|exp|sqrt|pi|./g)||[];let p=0;
+  const starts=s=>s!==undefined&&/^(\d|\.|x|c|i|e|pi|sin|cos|sqrt|\()/.test(s);
+  const expr=()=>{let f=term();while(t[p]=='+'||t[p]=='-'){const o=t[p++]=='+'?add:sub,a=f,b=term();f=(x,c)=>o(a(x,c),b(x,c))}return f};
+  const term=()=>{let f=unary();while(t[p]=='*'||t[p]=='/'||starts(t[p])){const o=t[p]=='/'?div:mul;if(t[p]=='*'||t[p]=='/')p++;const a=f,b=unary();f=(x,c)=>o(a(x,c),b(x,c))}return f};
+  const unary=()=>{if(t[p]=='-'){p++;const a=unary();return(x,c)=>sub(C(0),a(x,c))}return power()};
+  const power=()=>{const a=atom();if(t[p]!='^')return a;p++;const b=unary();return(x,c)=>pow(a(x,c),b(x,c))};
+  const atom=()=>{const s=t[p++];
+    if(s=='('){const f=expr();if(t[p++]!=')')throw 0;return f}
+    if(FN[s]){if(t[p]!='(')throw 0;const a=atom();return(x,c)=>FN[s](a(x,c))}
+    if(s=='x')return x=>x;if(s=='c')return(x,c)=>C(c);
+    const k={i:C(0,1),e:C(Math.E),pi:C(Math.PI)}[s]||(/^\d*\.?\d+$/.test(s)?C(+s):null);
+    if(!k)throw 0;return()=>k};
+  const f=expr();if(p<t.length)throw 0;return f;
+}
+let fn,yaw=.5,pit=.4,N=48,surf,lines,roots;
+const S={c:[1,-4,4,.1,'c 값'],R:[2,1,8,.5,'x 범위'],H:[5,2,30,1,'높이 범위']},V={};
+for(const k in S){const[v,a,b,s,n]=S[k];V[k]=v;const l=document.createElement('label');
+  l.innerHTML=`${n}<input type="range" min="${a}" max="${b}" step="${s}" value="${v}"><output>${v}</output>`;
+  l.children[0].oninput=e=>{V[k]=+e.target.value;l.children[1].value=V[k];build()};$('sl').append(l)}
+function build(){
+  const{c,R,H}=V,f=(a,b)=>fn([a,b],c),q=v=>-R+2*R*v/N;
+  surf=[];for(let i=0;i<=N;i++){surf[i]=[];for(let j=0;j<=N;j++){const a=q(i),b=q(j),y=f(a,b);surf[i][j]=[a,b,y[0],y[1]]}}
+  lines=[];
+  // 실수축(b=0)
+  for(let i=0;i<200;i++){const a=-R+R*i/100,d=a+R/100,u=f(a,0),v=f(d,0);
+    if(Math.abs(u[1])<1e-9&&Math.abs(v[1])<1e-9)lines.push([[a,0,u[0]],[d,0,v[0]],'--re'])}
+  // Im f = 0 인 곡선 (등고선). 격자를 살짝 밀어 축 위의 0을 피함
+  const M=100,h=2*R/M,off=h*.0137,g=[];
+  for(let i=0;i<=M;i++){g[i]=[];for(let j=0;j<=M;j++){const a=-R+i*h+off,b=-R+j*h+off;g[i][j]=[a,b,f(a,b)[1]]}}
+  for(let i=0;i<M;i++)for(let j=0;j<M;j++){
+    const k=[g[i][j],g[i+1][j],g[i+1][j+1],g[i][j+1]],pts=[];
+    for(let e=0;e<4;e++){const u=k[e],v=k[(e+1)%4];
+      if((u[2]>0)!=(v[2]>0)){const s=u[2]/(u[2]-v[2]),a=u[0]+s*(v[0]-u[0]),b=u[1]+s*(v[1]-u[1]),y=f(a,b);
+        if(Math.abs(y[1])<H*.2)pts.push([a,b,y[0]])}}
+    for(let e=0;e+1<pts.length;e+=2)if(Math.abs(pts[e][1])>h/4||Math.abs(pts[e+1][1])>h/4)lines.push([pts[e],pts[e+1],'--im'])}
+  // 근: 뉴턴 방법
+  roots=[];
+  for(let i=0;i<9;i++)for(let j=0;j<9;j++){let z=[-R+R*i/4+.003,-R+R*j/4+.007];
+    for(let n=0;n<60;n++){const y=fn(z,c),d=div(sub(fn(add(z,C(1e-6)),c),y),C(1e-6)),s=div(y,d);if(!isFinite(s[0]+s[1]))break;z=sub(z,s)}
+    if(Math.hypot(...fn(z,c))<1e-7&&Math.abs(z[0])<=R&&Math.abs(z[1])<=R&&!roots.some(r=>Math.hypot(r[0]-z[0],r[1]-z[1])<.02))roots.push(z)}
+  const n=v=>+v.toFixed(2)+0;
+  $('roots').textContent='범위 안의 근(y = 0): '+(roots.length?roots.map(([a,b])=>Math.abs(b)<.005?n(a):(n(a)?n(a)+(b<0?' − ':' + '):(b<0?'−':''))+(Math.abs(n(b))==1?'':Math.abs(n(b)))+'i').join(',  '):'없음');
+  draw();
+}
+const cv=$('cv'),g2=cv.getContext('2d');
+function draw(){
+  const w=cv.clientWidth,h=cv.clientHeight,d=devicePixelRatio||1;cv.width=w*d;cv.height=h*d;g2.setTransform(d,0,0,d,0,0);
+  const col=n=>getComputedStyle(document.documentElement).getPropertyValue(n),{R,H}=V,U=Math.min(w,h)*.3;
+  const P=(a,b,y)=>{const x=a/R,z=b/R,v=y/H*1.5,rx=x*Math.cos(yaw)-z*Math.sin(yaw),dp=x*Math.sin(yaw)+z*Math.cos(yaw);
+    return[w/2+rx*U,h/2+(dp*Math.sin(pit)-v*Math.cos(pit))*U,dp*Math.cos(pit)+v*Math.sin(pit)]};
+  const line=(p,q,c,lw,al=1)=>{g2.globalAlpha=al;g2.strokeStyle=c;g2.lineWidth=lw;g2.lineCap='round';g2.beginPath();g2.moveTo(p[0],p[1]);g2.lineTo(q[0],q[1]);g2.stroke();g2.globalAlpha=1};
+  const ok=y=>Math.abs(y)<=H*1.05,re=col('--re'),im=col('--im'),gr=col('--grid'),fg=col('--fg'),quads=[];
+  for(let i=0;i<N;i+=2)for(let j=0;j<N;j+=2){const k=[surf[i][j],surf[i+2][j],surf[i+2][j+2],surf[i][j+2]];
+    if(k.every(v=>ok(v[2]))){const p=k.map(v=>P(v[0],v[1],v[2]));quads.push([p,p.reduce((s,v)=>s+v[2],0),k[0][2]>0?re:im])}}
+  for(const[p,,c]of quads.sort((a,b)=>a[1]-b[1])){g2.beginPath();p.forEach(v=>g2.lineTo(v[0],v[1]));g2.closePath();
+    g2.fillStyle=c;g2.globalAlpha=.1;g2.fill();g2.globalAlpha=.3;g2.strokeStyle=c;g2.lineWidth=.6;g2.stroke();g2.globalAlpha=1}
+  g2.font='13px system-ui';
+  for(const[a,b,y,t]of[[R*1.25,0,0,'a (실수)'],[0,R*1.25,0,'b (허수)'],[0,0,H,'y']]){const p=P(a,b,y);line(P(-a,-b,-y),p,gr,1);g2.fillStyle=fg;g2.fillText(t,p[0]+3,p[1]-3)}
+  for(const[p,q,c]of lines)if(ok(p[2])&&ok(q[2]))line(P(...p),P(...q),c=='--re'?re:im,3);
+  for(const[a,b]of roots){const p=P(a,b,0);g2.fillStyle=Math.abs(b)<.005?re:im;g2.beginPath();g2.arc(p[0],p[1],6,0,7);g2.fill();g2.strokeStyle=fg;g2.lineWidth=1.5;g2.stroke()}
+}
+function set(){try{const f=compile($('f').value);f([1,1],V.c);fn=f;$('msg').textContent='';build()}catch{$('msg').textContent='식을 읽을 수 없어요. 예: x^2 - 2x + 5'}}
+$('f').oninput=set;
+for(const s of['x^2 + c','x^2 - 1','x^2 - 2x + 5','x^3 - 1','x^4 - 1']){const b=document.createElement('button');b.textContent=s;b.onclick=()=>{$('f').value=s;set()};$('ex').append(b)}
+for(const[id,y,p]of[['front',0,0],['side',Math.PI/2,0],['d3',.5,.4]])$(id).onclick=()=>{yaw=y;pit=p;draw()};
+let last;
+cv.onpointerdown=e=>{last=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!last)return;yaw+=(e.clientX-last[0])*.01;pit=Math.max(-1.5,Math.min(1.5,pit+(e.clientY-last[1])*.01));last=[e.clientX,e.clientY];draw()};
+cv.onpointerup=cv.onpointercancel=()=>last=null;
+addEventListener('resize',draw);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',draw);
+new MutationObserver(draw).observe(document.documentElement,{attributes:true});
+set();
+</script></body></html>
